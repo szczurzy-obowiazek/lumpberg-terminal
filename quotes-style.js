@@ -58,7 +58,7 @@ svg { display: block; overflow: visible; }
 .panel, .editor { background: var(--tile); border-radius: 4px; padding: 8px 10px; }
 .ph { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ph h2 { font-size: 16px; line-height: 1.3; margin: 0; } .ph .nm { color: var(--mut); flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ph .big { font-size: 16px; font-weight: 600; } .ph .seg button { padding: 2px 9px; } .ph .btn { padding: 2px 9px; text-decoration: none; }
+.ph .big { font-size: 16px; font-weight: 600; } .ph .aft { font-size: 12px; font-weight: 400; } .ph .seg button { padding: 2px 9px; } .ph .btn { padding: 2px 9px; text-decoration: none; }
 .ri { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin: 5px 0 4px; }
 .steps { display: flex; align-items: center; gap: 7px; margin-left: auto; color: var(--mut); font-size: 12px; }
 .read { color: var(--mut); font-size: 12px; min-height: 16px; } .read strong { color: var(--fg); font-weight: 600; }

@@ -218,3 +218,11 @@ test('przesuwanie i nowe słupki w przybliżeniu', () => {
   assert.deepEqual(L.followView(v, 201), { a: 50, b: 100, n: 201 });
   assert.deepEqual(L.followView({ a: 150, b: 200, n: 200 }, 201), { a: 151, b: 201, n: 201 });
 });
+test('po sesji: pokazywana cena i zmiana idą za handlem posesyjnym', () => {
+  const i = { phase: 'post', price: 110, base: 100, pct: 10, after: null, time: 50, points: [[40, 109]] };
+  near(L.current(i).price, 110); near(L.current(i).pct, 10);
+  L.applyTick(i, { price: 121, time: 60, hours: 2 });
+  near(L.current(i).price, 121); near(L.current(i).pct, 21); near(i.after, 10);
+  L.applyTick(i, { price: 99, time: 70, hours: 2 });
+  near(L.current(i).price, 99); near(L.current(i).pct, -1);
+});

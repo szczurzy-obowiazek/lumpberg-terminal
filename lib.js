@@ -198,6 +198,12 @@
     if (last && t.time - last[0] < 300) last[1] = t.price; else item.points.push([t.time, t.price]);
     return true;
   }
+  // Ostatnia znana cena razem z handlem po sesji i jej zmiana od poprzedniego zamknięcia. item.price to cena z sesji.
+  function current(item) {
+    if (item.after === null) return { price: item.price, pct: (item.price / item.base - 1) * 100 };
+    const price = item.price * (1 + item.after / 100);
+    return { price, pct: (price / item.base - 1) * 100 };
+  }
   // Cena w trwającej świecy albo początek następnej. Świece dzienne i dłuższe: zawsze ostatnia.
   function pushTick(bars, t, step) {
     const last = bars[bars.length - 1], secs = stepSecs(step), p = t.price;
@@ -292,8 +298,8 @@
       const i = items.get(x.s);
       const row = { s: x.s, ok: false, reason: 'quote', price: null, pct: null, currency: '', digits: 2, value: null, day: null, gain: null, gainPct: null, share: null };
       if (!i) return row;
-      const last = i.after === null ? i.price : i.price * (1 + i.after / 100);
-      Object.assign(row, { price: last, pct: (last / i.base - 1) * 100, currency: i.currency, digits: i.digits });
+      const { price: last, pct } = current(i);
+      Object.assign(row, { price: last, pct, currency: i.currency, digits: i.digits });
       if (!x.q) return { ...row, reason: 'quantity' };
       const from = i.currency ? rate(i.currency) : null;
       if (!from || !to) return { ...row, reason: 'fx' };
@@ -356,7 +362,7 @@
   }
 
   // Odpowiedź Yahoo „spark” → kafelki. Przed sesją zmiana liczona jest od wczorajszego zamknięcia,
-  // po sesji pokazujemy wynik dnia i osobno ruch po sesji.
+  // po sesji zapisujemy cenę zamknięcia i osobno ruch po sesji; razem składa je current().
   function parseQuotes(json, now) {
     const items = [];
     for (const r of (json && json.spark && json.spark.result) || []) {
@@ -393,7 +399,7 @@
     return { path: points.map(([t, v], i) => `${i ? 'L' : 'M'}${+(((t - t0) / dt) * 100).toFixed(1)} ${y(v)}`).join(''), base: y(base) };
   }
 
-  const api = { parseQuotes, sparkPath, parseChart, parseSearch, cleanConfig, MAX_SYMBOLS, RANGES, decodePricing, applyTick, pushTick,
+  const api = { parseQuotes, sparkPath, parseChart, parseSearch, cleanConfig, MAX_SYMBOLS, RANGES, decodePricing, applyTick, current, pushTick,
     zoomView, panView, followView, parseAmount, cleanPortfolio, portfolio, fxSymbols, MAX_POSITIONS, scale, ticks, candlePaths, parseDate, dayKey, ageLabel, plural, splitTags, withTag, safeUrl, inline, parseText, normalize, merge, sortItems };
   root.WGC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

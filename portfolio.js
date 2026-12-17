@@ -1,11 +1,12 @@
 // „Mój portfel”: pozycje wpisane ręcznie, wartość liczona na żywo z kursów.
 // Dane leżą w chrome.storage rozszerzenia (nie w localStorage strony), a do Yahoo idą same symbole.
+// Na stronę trafiają tylko, gdy okno jest otwarte; ilości i ceny zakupu w polach tylko podczas edycji.
 globalThis.WGC_PORTFOLIO = ({ items, changed, expand, opened }) => {
   const { h } = globalThis.WGC_DOM;
   const L = globalThis.WGC;
   const KEY = 'portfel';
   const SIGN = { PLN: 'zł', USD: '$', EUR: '€' };
-  let p = L.cleanPortfolio(null), ready = false, problem = '', editing = false, mine = '';
+  let p = L.cleanPortfolio(null), ready = false, problem = '', editing = false, shown = false, mine = '';
   const rows = new Map();
 
   const num = (v, d) => v.toLocaleString('pl-PL', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -46,7 +47,6 @@ globalThis.WGC_PORTFOLIO = ({ items, changed, expand, opened }) => {
       this.qty = h('div', { class: 'sub' });
       const field = (label, key) => {
         const el = h('input', { type: 'text', inputmode: 'decimal', placeholder: label, 'aria-label': `${label}: ${pos.s}` });
-        el.value = plain(pos[key]);
         el.addEventListener('input', () => {
           const empty = !el.value.trim(), v = empty ? null : L.parseAmount(el.value);
           const bad = !empty && v === null;
@@ -61,9 +61,14 @@ globalThis.WGC_PORTFOLIO = ({ items, changed, expand, opened }) => {
       };
       this.q = field('Ilość', 'q');
       this.b = field('Cena zakupu', 'b');
+      this.fill();
       this.form = h('div', { class: 'form' }, this.q, this.b, h('button', { class: 'btn', title: 'Usuń z portfela', 'aria-label': `Usuń: ${pos.s}`, onclick: () => { p.items = p.items.filter((x) => x !== pos); save(); rebuild(); changed(); } }, '✕'));
       [this.price, this.value, this.day, this.gain] = [cell(), cell(), cell(), cell()];
       this.el = h('tr', {}, h('td', {}, this.name, this.qty, this.form), this.price.el, this.value.el, this.day.el, this.gain.el);
+    }
+    // Pola mają liczby tylko w trakcie edycji; poza nią są puste.
+    fill() {
+      for (const [el, key] of [[this.q, 'q'], [this.b, 'b']]) { el.value = editing ? plain(this.pos[key]) : ''; el.removeAttribute('aria-invalid'); }
     }
     draw(r) {
       const { pos } = this;
@@ -93,11 +98,13 @@ globalThis.WGC_PORTFOLIO = ({ items, changed, expand, opened }) => {
   const el = h('div', { class: 'pf' }, h('div', { class: 'sum' }, total, day, gain, h('span', { class: 'gap' }), more, h('div', { class: 'seg' }, curBtns), eye), note, table);
 
   function rebuild() {
+    if (!shown) return;
     for (const [s, r] of rows) if (!p.items.includes(r.pos)) { r.el.remove(); rows.delete(s); }
     for (const pos of p.items) if (!rows.has(pos.s)) { const r = new Row(pos); rows.set(pos.s, r); body.append(r.el); }
     draw();
   }
   function draw() {
+    if (!shown) return;
     const r = L.portfolio(p.items, items, p.cur);
     const any = r.rows.some((x) => x.ok);
     total.textContent = any ? cash(r.total) : p.items.length ? '—' : '';
@@ -123,7 +130,16 @@ globalThis.WGC_PORTFOLIO = ({ items, changed, expand, opened }) => {
     has: (s) => p.items.some((x) => x.s === s),
     full: () => !ready || p.items.length >= L.MAX_POSITIONS,
     name: (s) => p.items.find((x) => x.s === s)?.n,
-    edit(on) { editing = on; draw(); },
+    edit(on) { editing = on; rows.forEach((r) => r.fill()); draw(); },
+    // Zamknięte okno: pozycje i kwoty znikają ze strony, zostają tylko w pamięci rozszerzenia.
+    show(on) {
+      if (on === shown) return;
+      shown = on;
+      if (on) { rebuild(); return; }
+      rows.forEach((r) => r.el.remove());
+      rows.clear();
+      [total, day, gain, note, more].forEach((x) => { x.textContent = ''; });
+    },
     add({ symbol, name }) { p.items.push({ s: symbol, n: name, q: null, b: null, c: '' }); save(); rebuild(); rows.get(symbol).q.focus(); },
     // Waluta pozycji jest znana dopiero z pierwszego kursu; true = trzeba dociągnąć kurs waluty.
     learn() {

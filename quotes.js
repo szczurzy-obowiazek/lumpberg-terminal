@@ -72,7 +72,8 @@ globalThis.WGC_QUOTES = (() => {
     draw(flash = false) {
       const i = items.get(this.sym);
       const was = this.price;
-      this.price = i?.price;
+      const now = i && L.current(i);
+      this.price = now?.price;
       const at = cfg.symbols.findIndex((x) => x.s === this.sym);
       this.left.disabled = at === 0;
       this.right.disabled = at === cfg.symbols.length - 1;
@@ -84,12 +85,12 @@ globalThis.WGC_QUOTES = (() => {
         this.box.replaceChildren(h('div', { class: 'r' }, h('b', {}, this.sym)), h('div', { class: 'sub' }, data && !busy ? 'brak danych' : 'wczytuję…'));
         return;
       }
-      const label = `${nameOf(this.sym)}: ${money(i.price, i)}, ${pct(i.pct)} od poprzedniego zamknięcia (${num(i.base, i.digits)})`;
+      const label = `${nameOf(this.sym)}: ${money(now.price, i)}, ${pct(now.pct)} od poprzedniego zamknięcia (${num(i.base, i.digits)})${i.after === null ? '' : `; koniec sesji ${money(i.price, i)}, po sesji ${pct(i.after)}`}`;
       this.hit.title = label;
       this.hit.setAttribute('aria-label', `${label}. Pokaż duży wykres`);
       this.box.replaceChildren(
-        h('div', { class: 'r' }, h('b', {}, this.sym), h('span', { class: `p ${ud(i.pct)}` }, h('span', { class: 'ar' }, arrow(i.pct)), pct(i.pct))),
-        h('div', { class: 'r sub' }, h('span', { class: flash && was && was !== i.price ? (i.price > was ? 'fl flu' : 'fl fld') : null }, money(i.price, i)), i.after !== null && h('span', { class: ud(i.after) }, `po sesji ${pct(i.after)}`)),
+        h('div', { class: 'r' }, h('b', {}, this.sym), h('span', { class: `p ${ud(now.pct)}` }, h('span', { class: 'ar' }, arrow(now.pct)), pct(now.pct))),
+        h('div', { class: 'r sub' }, h('span', { class: flash && was && was !== now.price ? (now.price > was ? 'fl flu' : 'fl fld') : null }, money(now.price, i)), i.after !== null && h('span', { class: ud(i.after) }, `po sesji ${pct(i.after)}`)),
         this.chart(i));
     }
     chart(i) {
@@ -102,7 +103,7 @@ globalThis.WGC_QUOTES = (() => {
         return svg;
       }
       const { path, base } = L.sparkPath(i.points, i.base);
-      if (path) svg.append(s('line', { class: 'prev', x1: 0, x2: 100, y1: base, y2: base }), s('path', { class: `ln s${ud(i.pct)}`, d: path }));
+      if (path) svg.append(s('line', { class: 'prev', x1: 0, x2: 100, y1: base, y2: base }), s('path', { class: `ln s${ud(L.current(i).pct)}`, d: path }));
       return svg;
     }
   }
@@ -124,6 +125,7 @@ globalThis.WGC_QUOTES = (() => {
     grid.style.setProperty('--side', Math.min(3, n));
     box.classList.toggle('banner', n <= 12 && !open && !editing && (mode === 'top' || mode === 'wide'));
     folioBox.hidden = !cfg.folio;
+    folio.show(cfg.folio);
     box.classList.toggle('slim', cfg.folio);
     wrap.classList.toggle('side', mode === 'left' || mode === 'right');
     folioBox.classList.toggle('tape', mode === 'tape');
@@ -182,11 +184,11 @@ globalThis.WGC_QUOTES = (() => {
     let view = null, frame = 0, drag = null, zoomedAt = 0; // view: przybliżony wycinek, null = cały zakres
 
     function head() {
-      const i = items.get(open);
+      const i = items.get(open), now = i && L.current(i);
       title.textContent = open;
       nm.textContent = nameOf(open) === open ? '' : nameOf(open);
       link.href = `https://finance.yahoo.com/quote/${encodeURIComponent(open)}`;
-      big.replaceChildren(...(i ? [`${money(i.price, i)} `, h('span', { class: ud(i.pct) }, arrow(i.pct) + pct(i.pct))] : []));
+      big.replaceChildren(...(i ? [`${money(now.price, i)} `, h('span', { class: ud(now.pct) }, arrow(now.pct) + pct(now.pct)), i.after !== null && h('span', { class: `aft ${ud(i.after)}` }, ` po sesji ${pct(i.after)}`)].filter(Boolean) : []));
     }
     async function load() {
       const sym = open, range = cfg.range, step = cfg.steps[range], key = `${sym}|${range}|${step}`;

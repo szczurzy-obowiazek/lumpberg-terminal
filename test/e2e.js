@@ -11,7 +11,7 @@ const profile = fs.mkdtempSync(path.join(out, 'profil-'));
 const chrome = spawn('google-chrome', ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`,
   '--no-first-run', '--window-size=1500,1000', '--lang=pl-PL', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 // Lokalny serwer zamiast Yahoo; yahooUp = false to odmowa 429.
-let yahooUp = false;
+let yahooUp = false, afterHours = false;
 const asked = [];
 const yahooServer = require('node:http').createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
@@ -91,13 +91,13 @@ const shotQuotes = async (name, width, light) => {
   fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(data, 'base64'));
   await js(`(() => { const w = document.querySelector('#wgc-quotes'); w.hidePopover(); w.removeAttribute('popover'); w.style.cssText = ''; return true; })()`);
 };
-// 12 spółek, trwająca sesja; co druga spada
+// 12 spółek, trwająca sesja (afterHours: handel po sesji); co druga spada
 const market = (names) => {
-  const now = Math.floor(Date.now() / 1000), start = now - 7200;
+  const now = Math.floor(Date.now() / 1000), start = now - 7200, end = afterHours ? now - 600 : now + 9000;
   return { spark: { result: names.map((symbol, i) => {
     if (symbol.endsWith('=X')) return { symbol, response: [{ meta: { currency: 'PLN', regularMarketPrice: 4, previousClose: 3.9, currentTradingPeriod: { regular: { start: start - 9000, end: now + 9000 } } }, timestamp: [start, now], indicators: { quote: [{ close: [3.9, 4] }] } }] };
     const k = i % 2 || symbol.endsWith('.WA') ? -1 : 1, close = Array.from({ length: 25 }, (_, n) => 100 + k * n * 0.2 + Math.sin(n + i));
-    return { symbol, response: [{ meta: { currency: symbol.endsWith('.WA') ? 'PLN' : 'USD', regularMarketPrice: 100 + k * 5,  previousClose: 100, currentTradingPeriod: { pre: { start: start - 9000, end: start }, regular: { start, end: now + 9000 }, post: { start: now + 9000, end: now + 20000 } } }, timestamp: close.map((_, n) => start + n * 300), indicators: { quote: [{ close }] } }] };
+    return { symbol, response: [{ meta: { currency: symbol.endsWith('.WA') ? 'PLN' : 'USD', regularMarketPrice: 100 + k * 5, ...(afterHours ? { fulldayPrice: 106 } : {}), previousClose: 100, currentTradingPeriod: { pre: { start: start - 9000, end: start }, regular: { start, end }, post: { start: end, end: now + 20000 } } }, timestamp: close.map((_, n) => start + n * 300), indicators: { quote: [{ close }] } }] };
   }).reverse() } };
 };
 // Środek czatu względem paska kursów (albo banera) i wysokości ukrywanych części.
@@ -541,6 +541,8 @@ const top = `$$('.list > .msg')`;
   assert.match(await pfText('.tot'), /^1142,22 \$/);
   await qbtn('PLN'); await qbtn('Ukryj kwoty');
   assert.doesNotMatch(await pfText('.pf'), /5140|4950|szt\./);
+  // Ukryte kwoty nie mogą zostać w ukrytych polach edycji.
+  assert.deepEqual(await js(`[...${Q}.querySelectorAll('.pf input')].map((i) => i.value).filter(Boolean)`), []);
   await qbtn('Pokaż kwoty');
   await js(`(${Q}.querySelector('.nmb').click(), true)`);
   await until('wykres pozycji', `!${Q}.querySelector('.panel').hidden && ${Q}.querySelector('.plot .ln')`, 8000);
@@ -570,6 +572,9 @@ const top = `$$('.list > .msg')`;
   await look('top');
   await qbtn('Mój portfel');
   await until('zamknięte okno portfela', `${Q}.querySelectorAll('.tile .p').length === 12 && ${Q}.querySelector('.folio').hidden`, 8000);
+  // Zamknięty portfel nie zostawia na stronie pozycji ani kwot.
+  assert.doesNotMatch(await js(`${Q}.querySelector('.folio').textContent`), /NVDA|CDR|\d/);
+  assert.equal(await js(`${Q}.querySelectorAll('.folio input:not(.editor input), .folio tbody tr').length`), 0);
   step('portfel: waluty, ukrywanie kwot, wykres pozycji, zapis poza zasięgiem strony, osobne okno pod wykresem');
 
   // Układy
@@ -593,6 +598,28 @@ const top = `$$('.list > .msg')`;
   { const { k: q, c } = await geo(); assert.ok(c.t >= q.t + q.h && (await place()).kolumna === 300); }
   await js(`$('.bar button').click()`);
   step('pięć układów: położenie, przyklejanie, pamięć, powrót do widoku Wykopu');
+
+  // Po sesji: zamknięcie 105, zapytanie daje 106, potem strumień posesyjny
+  afterHours = true;
+  await go('https://wykop.pl/tag/gielda?t=6');
+  await until('kursy po sesji', `location.search === '?t=6' && /106,00/.test(${Q}.querySelector('.tile').textContent) && /^po sesji/.test(${Q}.querySelector('.st').textContent)`, 10000);
+  await look('top');
+  await js(`(${Q}.querySelector('.hit').click(), true)`);
+  await until('wykres po sesji', `${Q}.querySelector('.plot .ln') && !${Q}.querySelector('.plot').classList.contains('wait')`, 8000);
+  await poll('subskrypcja po sesji', () => stream2.subscribed.has('NVDA'));
+  stream2.tick({ symbol: 'NVDA', price: 99.75, hours: 2 });
+  await until('cena po sesji na kafelku i błysk', `/99,75/.test(${Q}.querySelector('.tile .fld')?.textContent)`, 5000);
+  assert.match(await tile('NVDA'), /▼ −0,25%.*99,75.*po sesji −5,00%/);
+  assert.match(await js(`${Q}.querySelector('.big').textContent`), /^99,75 ▼ −0,25% po sesji −5,00%$/);
+  assert.equal(await js(`${Q}.querySelector('.plot .tag text').textContent`), '99,75');
+  await shotQuotes('po-sesji', 927);
+  await js(`(${Q}.querySelector('.hit').click(), true)`);
+  await look('tape');
+  stream2.tick({ symbol: 'NVDA', price: 98, hours: 2 });
+  await until('cena po sesji na taśmie', `/98,00/.test(${Q}.querySelector('.tile').innerText) && /−2,00%/.test(${Q}.querySelector('.tile').innerText)`, 5000);
+  await shot('po-sesji-tasma');
+  await look('top');
+  step('po sesji cena idzie dalej: kafelek, duży wykres, taśma');
 
   await js(`(history.pushState({}, '', '/mikroblog'), true)`);
   await until('sprzątnięcie', `!document.querySelector('#wgc') && !document.querySelector('#wgc-quotes') && document.documentElement.className === '' && !document.documentElement.dataset.wgc && document.querySelector('aside.tag-top img').offsetHeight > 0`);
